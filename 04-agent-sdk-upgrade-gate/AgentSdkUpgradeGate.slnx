@@ -1,0 +1,6 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AgentSdkUpgradeGate.Domain/AgentSdkUpgradeGate.Domain.csproj" />
+    <Project Path="src/AgentSdkUpgradeGate.Infrastructure/AgentSdkUpgradeGate.Infrastructure.csproj" />
+  </Folder>
+</Solution>

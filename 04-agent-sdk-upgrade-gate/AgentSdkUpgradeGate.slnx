@@ -2,5 +2,10 @@
   <Folder Name="/src/">
     <Project Path="src/AgentSdkUpgradeGate.Domain/AgentSdkUpgradeGate.Domain.csproj" />
     <Project Path="src/AgentSdkUpgradeGate.Infrastructure/AgentSdkUpgradeGate.Infrastructure.csproj" />
+    <Project Path="src/AgentSdkUpgradeGate.A2AHost/AgentSdkUpgradeGate.A2AHost.csproj" />
+    <Project Path="src/AgentSdkUpgradeGate.A2AClientTest/AgentSdkUpgradeGate.A2AClientTest.csproj" />
+    <Project Path="src/AgentSdkUpgradeGate.McpTestServer/AgentSdkUpgradeGate.McpTestServer.csproj" />
+    <Project Path="src/AgentSdkUpgradeGate.McpToolCallTest/AgentSdkUpgradeGate.McpToolCallTest.csproj" />
+    <Project Path="src/AgentSdkUpgradeGate.ApprovalTest/AgentSdkUpgradeGate.ApprovalTest.csproj" />
   </Folder>
 </Solution>

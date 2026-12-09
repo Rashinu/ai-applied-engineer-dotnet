@@ -90,7 +90,7 @@ Doğrulanmamış, ileride dikkat edilecek:
 |---|---|---|
 | 1 | Proje iskeleti + Madde 0 + Domain entity'leri (`SdkVersionContract`, `BehavioralTrace`) | ✅ |
 | 2 | Infrastructure (DbContext, migration, Postgres) | ✅ |
-| 3 | Gerçek veri (SDK release notes) + sentetik ajan/tool-call bataryası + adversarial fixture seti | ⬜ |
+| 3 | Gerçek veri (SDK release notes) + sentetik ajan/tool-call bataryası + adversarial fixture seti | ✅ |
 | 4 | İki-sürümlü test harness (izole probe projeleri, 1.26.0 vs 1.28.0) | ⬜ |
 | 5 | ML.NET istatistiksel anlamlılık + Python eval notebook (Sonuç Tablosu'nun kaynağı) | ⬜ |
 | 6 | Fark-yorumlayıcı ajan + kanıta dayalı karar | ⬜ |
@@ -172,6 +172,95 @@ olduğu yeniden doğrulandı.
   bu kez gecikti, ama kod kaybı olmadı. Gelecekte benzer bir arada aynı
   riski azaltmak için, faz bitince dokümantasyon+commit'i mümkünse aynı
   oturumda tamamlamak tercih edilmeli.
+
+---
+
+## Faz 3 — Gerçek veri + sentetik batarya + adversarial fixture seti (8-9 Aralık 2026)
+
+- **Durum**: ✅ Review edildi (2026-12-09). Üç senaryo da (A2A, MCP
+  tool-call, approval-binding) kullanıcı ve Claude birlikte yazdı —
+  plumbing/Madde 0 Claude'dan, `instructions`/akış mantığının çoğu
+  kullanıcıdan (approval akışının iç mantığı istisna, karmaşıklığı
+  nedeniyle Claude yazdı, adım adım açıklanarak). Gerçek veri toplama
+  script'i (Python) ve fixture listesi Claude tarafından yazıldı.
+
+**Yapılanlar — üç senaryo (sırayla)**:
+
+1. **A2A (Agent-to-Agent) task/resumption senaryosu** — en zor ve en yeni
+   kısım. Madde 0: `Microsoft.Agents.AI.A2A`/`Hosting.A2A`/
+   `Hosting.A2A.AspNetCore` paketlerinin varlığı doğrulandı — hepsi
+   **prerelease** (`1.28.0-preview.261106.1`), radar'ın bahsettiği
+   `A2AServerRegistrationOptions.AgentRunMode` kaldırılması **reflection
+   ile iki sürüm (1.26.0-preview/1.28.0-preview) karşılaştırılarak
+   doğrulandı**: 1.26.0'da `AgentRunMode` + `ServerOptions` property'leri
+   var, 1.28.0'da sadece `ServerOptions` kalmış. İki yeni proje kuruldu:
+   `AgentSdkUpgradeGate.A2AHost` (`builder.Services.AddA2AServer(agent,
+   ...)` + `app.MapA2AJsonRpc(agent, "/a2a")` ile bir `ChatClientAgent`'ı
+   HTTP'de A2A protokolüyle dışa açıyor) ve `AgentSdkUpgradeGate.
+   A2AClientTest` (`A2AClient` + `.AsAIAgent(...)` ile uzaktaki ajana
+   **yerel bir `AIAgent` gibi** bağlanıyor). Canlı test başarılı — host
+   ve client ayrı process'ler olarak çalıştırıldı, gerçek bir HTTP
+   round-trip (`[RunAsync] A2AAgent ... invoked underlying A2A agent.`
+   log satırıyla doğrulandı) gerçekleşti.
+   - Küçük bir karışıklık anı: kullanıcı client-side kodu (session +
+     RunAsync) yanlışlıkla host projesinin `Program.cs`'ine yazdı —
+     `remoteAgent` adlı değişken orada tanımlı değildi. İki ayrı projenin
+     (host/client) **iki ayrı çalışan process** olduğu, birbirinin
+     değişkenini göremeyeceği netleştirildi.
+2. **MCP tool-call senaryosu** — Proje 3'teki desenin minimal bir tekrarı:
+   `AgentSdkUpgradeGate.McpTestServer` (tek bir tool, `get_current_time`)
+   + `AgentSdkUpgradeGate.McpToolCallTest` (bağlanıp soran client). İlk
+   denemede çalıştı, exit code 0, gerçek güncel tarihi doğru döndü.
+3. **Approval-binding senaryosu** — Madde 0 ile `ToolApprovalAgent`/
+   `ApprovalRequiredAIFunction`/`ToolApprovalRequestContent`/
+   `ToolApprovalResponseContent`'in gerçek şekli (Proje 3'te sadece
+   isimlerini görmüştük, hiç kullanmamıştık) reflection ile çıkarıldı.
+   İki-turlu akış (Claude yazdı, adım adım açıklandı): (1) tool'u
+   `ApprovalRequiredAIFunction` ile sarmala, (2) ilk `RunAsync` — ajan
+   tool'u çağırmak İSTİYOR ama `ToolApprovalRequestContent` ile onay
+   istiyor, (3) `request.CreateResponse(approved: true, ...)` ile onayla,
+   (4) onay cevabını yeni bir `ChatMessage` olarak ikinci `RunAsync`'e
+   gönder — bu kez tool gerçekten çalışıp nihai cevap geldi. Küçük bir
+   derleme hatası (`ToolCallContent.Name` yok, gerçek alan
+   `FunctionCallContent.Name`'de) reflection'la bulunup düzeltildi.
+
+**Yapılanlar — gerçek veri (22 Kasım kuralı)**:
+- `microsoft/agent-framework` GitHub reposunun (MIT lisanslı) **gerçek,
+  kamuya açık** release notes'ları — `dotnet-1.26.0`, `dotnet-1.27.0`,
+  `dotnet-1.28.0` — GitHub'ın public releases API'siyle indirildi
+  (`data/release-notes/*.json`, ham veri).
+- **Python veri hazırlama script'i** (`scripts/extract_release_notes.py`)
+  — bu projenin Python bileşeni (22 Kasım kuralı #1): ham JSON'ları okuyup
+  metadata (tag, tarih, kaynak, lisans) + tam changelog metni içeren
+  temiz markdown dosyalarına çeviriyor.
+- Gerçek changelog metninde, radar'ın ve reflection'ın bulduğu
+  `AgentRunMode` kaldırılması **birebir aynı resmi migration notuyla**
+  doğrulandı (PR #10037); ayrıca "approval replay koruması" (PR #9542,
+  1.26.0'da eklenmiş: "Reject duplicate tool approval request IDs") ve
+  "redirect client reddi" (PR #9711, 1.27.0) gibi radar'ın bahsettiği
+  diğer breaking change'ler de gerçek PR numaralarıyla bulundu.
+- `data/known-breaking-changes.md` — dört fixture'ı (AgentRunMode,
+  approval replay, redirect reddi, declarative MCP client yaşam döngüsü)
+  kaynak/PR linki + resmi migration notuyla formelleştiren liste; Faz
+  4'teki iki-sürümlü harness'ın test edeceği somut hedefler.
+
+**Doğrulama sonucu**: Üç senaryo da (`dotnet run`, exit code 0) canlı
+çalıştı ve beklenen davranışı gösterdi. Python script'i çalıştırıldı,
+3 temiz markdown dosyası üretildi, `AgentRunMode` migration notu grep ile
+doğrulandı.
+
+**Review notları**:
+- A2A gibi tamamen yeni, prerelease bir protokolü "gerçekten canlı test
+  edelim, zor olsa da" diye tercih etmek (kullanıcının kararı) doğru bir
+  yatırım oldu — hem gerçek bir breaking change'i uçtan uca kanıtladık
+  hem de ileride başka projelerde kullanılabilecek bir beceri kazanıldı.
+- Reflection'la bulduğumuz bir API farkının (AgentRunMode), bağımsız bir
+  kaynaktan (resmi GitHub release notes) **birebir aynı cümleyle**
+  doğrulanması, bu projenin temel tezini (davranışsal kırılmalar gerçek
+  ve tespit edilebilir) güçlü şekilde destekliyor.
+- Bu projede ilk kez Python kullanıldı — kapsamı bilinçli olarak dar
+  tutuldu (tek bir veri-hazırlama script'i, ~30 satır), "Python'a kaymak"
+  değil "gerçek veri + .NET mimarisi" dengesini korumak amaçlandı.
 
 ---
 

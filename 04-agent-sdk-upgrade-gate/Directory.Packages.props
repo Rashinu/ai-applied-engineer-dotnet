@@ -10,11 +10,17 @@
   -->
   <ItemGroup>
     <!-- Faz 1'de Madde 0'da .NET 10 ile uyumluluğu doğrulanan sürümler -->
+    <PackageVersion Include="Microsoft.Agents.AI.A2A" Version="1.28.0-preview.261106.1" />
+    <PackageVersion Include="Microsoft.Agents.AI.Hosting.A2A" Version="1.28.0-preview.261106.1" />
+    <PackageVersion Include="Microsoft.Agents.AI.Hosting.A2A.AspNetCore" Version="1.28.0-preview.261106.1" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.14" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.14" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="11.0.0" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Console" Version="11.0.0" />
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
     <PackageVersion Include="Microsoft.ML.TimeSeries" Version="6.0.0" />
     <PackageVersion Include="Microsoft.Agents.AI" Version="1.28.0" />
     <PackageVersion Include="ModelContextProtocol" Version="2.4.0" />
+    <PackageVersion Include="OllamaSharp" Version="5.5.2" />
   </ItemGroup>
 </Project>

@@ -318,6 +318,13 @@ Postgres'te sorgulanabilir bir kayıt.
   `BehavioralTrace` entity'sinin gerçekten devreye girdiği an oldu —
   erken tasarım kararının (Faz 1) sonraki bir fazda (Faz 4) karşılığını
   bulması, mimarinin tutarlı ilerlediğinin bir göstergesi.
+- **Süreç notu (kullanıcının geri bildirimi)**: Bu fazda kodun neredeyse
+  tamamı (hem `.csproj`/`VersionOverride` kurulumu hem kalıcılık kodu)
+  Claude tarafından yazıldı — kullanıcı "bugün ben pek bir şey yapmadım"
+  diye haklı bir şekilde belirtti. Önceki fazlarda (Faz 3'teki approval
+  akışı gibi) karmaşık/yeni konularda bile en azından bazı parçalar
+  kullanıcıya bırakılıyordu; bu fazda "yeni kavram = Claude yazsın"
+  refleksi dengesiz uygulandı. Faz 5'ten itibaren düzeltilecek.
 
 ---
 

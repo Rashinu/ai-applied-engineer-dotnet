@@ -1,0 +1,25 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <!-- ApprovalTest ile AYNI Program.cs'i derliyor (McpToolCallTest.V126'daki aynı teknik). -->
+  <ItemGroup>
+    <Compile Include="../AgentSdkUpgradeGate.ApprovalTest/Program.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Agents.AI" VersionOverride="1.26.0" />
+    <PackageReference Include="ModelContextProtocol" />
+    <PackageReference Include="OllamaSharp" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AgentSdkUpgradeGate.Infrastructure\AgentSdkUpgradeGate.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

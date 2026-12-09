@@ -1,6 +1,6 @@
 # Ajan SDK Yükseltme Güvenlik Kapısı
 
-> Durum: 🚧 Geliştiriliyor (Faz 1-3 tamamlandı) — ilerleme için
+> Durum: 🚧 Geliştiriliyor (Faz 1-4 tamamlandı) — ilerleme için
 > [PROGRESS.md](./PROGRESS.md)'ye bak.
 
 İki sürüm arasında (`Microsoft.Agents.AI` 1.26.0 → 1.28.0) bir ajan SDK'sının

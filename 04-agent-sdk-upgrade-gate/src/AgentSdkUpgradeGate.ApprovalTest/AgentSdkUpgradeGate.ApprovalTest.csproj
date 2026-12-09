@@ -13,4 +13,8 @@
     <PackageReference Include="OllamaSharp" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\AgentSdkUpgradeGate.Infrastructure\AgentSdkUpgradeGate.Infrastructure.csproj" />
+  </ItemGroup>
+
 </Project>

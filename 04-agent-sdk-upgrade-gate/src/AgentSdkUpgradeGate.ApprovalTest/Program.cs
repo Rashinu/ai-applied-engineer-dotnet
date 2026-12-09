@@ -1,4 +1,8 @@
-﻿using Microsoft.Agents.AI;
+﻿using System.Diagnostics;
+using AgentSdkUpgradeGate.Domain;
+using AgentSdkUpgradeGate.Infrastructure;
+using Microsoft.Agents.AI;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 using ModelContextProtocol.Client;
 using OllamaSharp;
@@ -39,49 +43,88 @@ AIAgent agent = new ChatClientAgent(
 
 AgentSession session = await agent.CreateSessionAsync();
 
-// --- ADIM 2: ilk soruyu sor ---
-// Beklenti: ajan get_current_time'ı çağırmak İSTİYOR ama ApprovalRequired
-// olduğu için gerçekten ÇALIŞTIRAMIYOR — bunun yerine cevapta bir
-// ToolApprovalRequestContent dönmesi gerekiyor ("onayın var mı?").
-AgentResponse firstResponse = await agent.RunAsync("Şu an saat kaç?", session);
+const string question = "Şu an saat kaç?";
+string sdkVersion = typeof(AIAgent).Assembly.GetName().Version?.ToString() ?? "bilinmiyor";
+var stopwatch = Stopwatch.StartNew();
+bool succeeded = false;
+string responseText = "";
 
-Console.WriteLine("--- İlk cevap (onay istenmesi bekleniyor) ---");
-Console.WriteLine(firstResponse.Text);
-
-// response.Messages, her biri Contents listesi taşıyan ChatMessage'lardan
-// oluşuyor. Bu listenin içinde ToolApprovalRequestContent tipinde bir
-// içerik arıyoruz — OfType<T>() ile, tıpkı LINQ'de filtreleme yaparken
-// kullandığımız gibi.
-var approvalRequest = firstResponse.Messages
-    .SelectMany(m => m.Contents)
-    .OfType<ToolApprovalRequestContent>()
-    .FirstOrDefault();
-
-if (approvalRequest is null)
+try
 {
-    Console.WriteLine("UYARI: Beklenen onay isteği gelmedi — model tool'u hiç çağırmaya çalışmamış olabilir.");
-    return;
+    // --- ADIM 2: ilk soruyu sor ---
+    // Beklenti: ajan get_current_time'ı çağırmak İSTİYOR ama ApprovalRequired
+    // olduğu için gerçekten ÇALIŞTIRAMIYOR — bunun yerine cevapta bir
+    // ToolApprovalRequestContent dönmesi gerekiyor ("onayın var mı?").
+    AgentResponse firstResponse = await agent.RunAsync(question, session);
+
+    Console.WriteLine("--- İlk cevap (onay istenmesi bekleniyor) ---");
+    Console.WriteLine(firstResponse.Text);
+
+    // response.Messages, her biri Contents listesi taşıyan ChatMessage'lardan
+    // oluşuyor. Bu listenin içinde ToolApprovalRequestContent tipinde bir
+    // içerik arıyoruz — OfType<T>() ile, tıpkı LINQ'de filtreleme yaparken
+    // kullandığımız gibi.
+    var approvalRequest = firstResponse.Messages
+        .SelectMany(m => m.Contents)
+        .OfType<ToolApprovalRequestContent>()
+        .FirstOrDefault();
+
+    if (approvalRequest is null)
+    {
+        responseText = "UYARI: Beklenen onay isteği gelmedi — model tool'u hiç çağırmaya çalışmamış olabilir.";
+        Console.WriteLine(responseText);
+    }
+    else
+    {
+        // ToolCallContent'in temel tipinde "Name" yok — gerçek tool adı, onun
+        // bir alt sınıfı olan FunctionCallContent'te. "as" ile güvenli bir
+        // dönüşüm deniyoruz (olmazsa null döner, callId'ye düşüyoruz).
+        var toolName = (approvalRequest.ToolCall as FunctionCallContent)?.Name ?? approvalRequest.ToolCall.CallId;
+        Console.WriteLine($"Onay isteniyor: tool={toolName}, requestId={approvalRequest.RequestId}");
+
+        // --- ADIM 3: onayla ---
+        // CreateResponse, isteğin kendisinden (aynı RequestId ile) bir cevap
+        // nesnesi üretiyor — "approved: true" diyerek onaylıyoruz.
+        ToolApprovalResponseContent approvalResponse = approvalRequest.CreateResponse(
+            approved: true,
+            reason: "Test amaçlı otomatik onay.");
+
+        // --- ADIM 4: onay cevabını YENİ bir mesaj olarak gönder ---
+        // Burada önemli olan: session aynı session, yani ajan önceki
+        // konuşmayı (ilk soruyu, kendi tool-call isteğini) hatırlıyor; biz
+        // sadece "işte onayın" diyen YENİ bir mesaj ekliyoruz.
+        var approvalMessage = new ChatMessage(ChatRole.User, [approvalResponse]);
+        AgentResponse secondResponse = await agent.RunAsync(approvalMessage, session);
+
+        Console.WriteLine("--- İkinci cevap (gerçek tool çağrısı sonrası) ---");
+        Console.WriteLine(secondResponse.Text);
+
+        responseText = secondResponse.Text;
+        succeeded = true;
+    }
 }
+catch (Exception ex)
+{
+    responseText = ex.Message;
+    succeeded = false;
+}
+stopwatch.Stop();
 
-// ToolCallContent'in temel tipinde "Name" yok — gerçek tool adı, onun bir
-// alt sınıfı olan FunctionCallContent'te. "as" ile güvenli bir dönüşüm
-// deniyoruz (olmazsa null döner, callId'ye düşüyoruz).
-var toolName = (approvalRequest.ToolCall as FunctionCallContent)?.Name ?? approvalRequest.ToolCall.CallId;
-Console.WriteLine($"Onay isteniyor: tool={toolName}, requestId={approvalRequest.RequestId}");
-
-// --- ADIM 3: onayla ---
-// CreateResponse, isteğin kendisinden (aynı RequestId ile) bir cevap
-// nesnesi üretiyor — "approved: true" diyerek onaylıyoruz.
-ToolApprovalResponseContent approvalResponse = approvalRequest.CreateResponse(
-    approved: true,
-    reason: "Test amaçlı otomatik onay.");
-
-// --- ADIM 4: onay cevabını YENİ bir mesaj olarak gönder ---
-// Burada önemli olan: session aynı session, yani ajan önceki konuşmayı
-// (ilk soruyu, kendi tool-call isteğini) hatırlıyor; biz sadece "işte
-// onayın" diyen YENİ bir mesaj ekliyoruz.
-var approvalMessage = new ChatMessage(ChatRole.User, [approvalResponse]);
-AgentResponse secondResponse = await agent.RunAsync(approvalMessage, session);
-
-Console.WriteLine("--- İkinci cevap (gerçek tool çağrısı sonrası) ---");
-Console.WriteLine(secondResponse.Text);
+// --- Sonucu Postgres'e kaydet (BehavioralTrace) ---
+var dbOptions = new DbContextOptionsBuilder<AgentSdkUpgradeGateDbContext>()
+    .UseNpgsql("Host=localhost;Port=5435;Database=agentsdkgatedb;Username=postgres;Password=postgres")
+    .Options;
+using var db = new AgentSdkUpgradeGateDbContext(dbOptions);
+db.BehavioralTraces.Add(new BehavioralTrace
+{
+    TraceId = Guid.NewGuid(),
+    SdkVersion = sdkVersion,
+    ScenarioName = "ApprovalBinding",
+    RequestPayload = question,
+    ResponsePayload = responseText,
+    LatencyMs = stopwatch.Elapsed.TotalMilliseconds,
+    Succeeded = succeeded,
+    CapturedAt = DateTime.UtcNow,
+});
+await db.SaveChangesAsync();
+Console.WriteLine($"[Microsoft.Agents.AI {sdkVersion}] Sonuç BehavioralTraces tablosuna kaydedildi.");

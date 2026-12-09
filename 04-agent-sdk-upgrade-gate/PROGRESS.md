@@ -91,7 +91,7 @@ Doğrulanmamış, ileride dikkat edilecek:
 | 1 | Proje iskeleti + Madde 0 + Domain entity'leri (`SdkVersionContract`, `BehavioralTrace`) | ✅ |
 | 2 | Infrastructure (DbContext, migration, Postgres) | ✅ |
 | 3 | Gerçek veri (SDK release notes) + sentetik ajan/tool-call bataryası + adversarial fixture seti | ✅ |
-| 4 | İki-sürümlü test harness (izole probe projeleri, 1.26.0 vs 1.28.0) | ⬜ |
+| 4 | İki-sürümlü test harness (izole probe projeleri, 1.26.0 vs 1.28.0) | ✅ |
 | 5 | ML.NET istatistiksel anlamlılık + Python eval notebook (Sonuç Tablosu'nun kaynağı) | ⬜ |
 | 6 | Fark-yorumlayıcı ajan + kanıta dayalı karar | ⬜ |
 | 7 | Hash-chained denetim defteri + GitHub Actions CI gate + README'de Sonuç Tablosu | ⬜ |
@@ -261,6 +261,63 @@ doğrulandı.
 - Bu projede ilk kez Python kullanıldı — kapsamı bilinçli olarak dar
   tutuldu (tek bir veri-hazırlama script'i, ~30 satır), "Python'a kaymak"
   değil "gerçek veri + .NET mimarisi" dengesini korumak amaçlandı.
+
+---
+
+## Faz 4 — İki-sürümlü test harness (9 Aralık 2026)
+
+- **Durum**: ✅ Review edildi (2026-12-09). `VersionOverride` + "paylaşılan
+  dosya" tekniği kullanıcıya ayrıntılıca açıklandıktan sonra Claude
+  tarafından kuruldu (CPM'in ince bir özelliği, yeni bir kavram); kalıcılık
+  (BehavioralTrace'e yazma) Claude tarafından eklendi.
+
+**Yapılanlar**:
+- **Teknik**: Faz 1'de `Directory.Build.props`'a bilerek eklediğimiz
+  `CentralPackageVersionOverrideEnabled=true`, tam bu faz için kullanıldı.
+  `McpToolCallTest.V126` ve `ApprovalTest.V126` adında iki yeni proje
+  kuruldu — **kendi `Program.cs`'leri yok**, `.csproj`'larında
+  `<Compile Include="../AgentSdkUpgradeGate.McpToolCallTest/Program.cs" />`
+  gibi bir satırla **orijinal projenin aynı dosyasını** derliyorlar;
+  tek farkları `<PackageReference Include="Microsoft.Agents.AI"
+  VersionOverride="1.26.0" />`. Amaç: test kodunun kendisinin iki sürüm
+  arasında asla farklılaşmaması (fark varsa SDK'dan gelmeli, testten
+  değil) — "adil karşılaştırma" garantisi.
+- Kod, hangi SDK sürümüyle çalıştığını **hardcode etmeden**,
+  `typeof(AIAgent).Assembly.GetName().Version` ile çalışma zamanında
+  kendisi tespit ediyor — aynı dosya hangi projeye derlenirse o sürümü
+  doğru okuyor.
+- Her iki test projesine (`McpToolCallTest`, `ApprovalTest`) ve ikişer
+  sürüm-ikizine `AgentSdkUpgradeGate.Infrastructure` proje referansı
+  eklendi; her çalıştırma artık sonucunu (`SdkVersion`, `ScenarioName`,
+  `RequestPayload`, `ResponsePayload`, `LatencyMs` — `Stopwatch` ile
+  ölçülen, `Succeeded`) `BehavioralTraces` tablosuna (Postgres)
+  kaydediyor — Faz 1'de bu amaçla tasarlanmış entity gerçekten
+  kullanılmış oldu.
+- Dört kombinasyon da (`McpToolCall`×{1.26.0,1.28.0},
+  `ApprovalBinding`×{1.26.0,1.28.0}) çalıştırıldı, sonuçlar Postgres'e
+  yazıldı.
+- A2A senaryosu için tam canlı iki-sürümlü bir host/client çifti **bilinçli
+  olarak kurulmadı** — Faz 3'te reflection ile zaten kesin bir kırılma
+  (`AgentRunMode` kaldırılması) kanıtlanmıştı; A2A'nın prerelease/ağır
+  hosting kurulumunu iki kez tekrarlamak bu noktada kapsam dışı
+  bırakıldı, PROGRESS.md'de açıkça not edildi.
+
+**Doğrulama sonucu**: `SELECT ScenarioName, SdkVersion, Succeeded,
+LatencyMs FROM BehavioralTraces` — dört satır, hepsi `Succeeded = true`,
+gecikmeler karşılaştırılabilir aralıkta (ApprovalBinding: ~4750ms/5032ms,
+McpToolCall: ~7079ms/7046ms). Bu iki senaryo için **gerçek, veriye dayalı
+"yükseltmek güvenli" sonucu** — sadece konsol çıktısına bakmak değil,
+Postgres'te sorgulanabilir bir kayıt.
+
+**Review notları**:
+- `VersionOverride` + paylaşılan dosya tekniği, bu projenin en "meta"
+  anı oldu: bir SDK yükseltme güvenlik aracı inşa ederken, kendi test
+  kodumuzun iki sürüm arasında **asla kaymaması gerektiği** prensibini
+  CPM'in kendi mekanizmasıyla garanti altına aldık.
+- Bu faz, Faz 1'de "ileride kullanılacak" diye tasarlanan
+  `BehavioralTrace` entity'sinin gerçekten devreye girdiği an oldu —
+  erken tasarım kararının (Faz 1) sonraki bir fazda (Faz 4) karşılığını
+  bulması, mimarinin tutarlı ilerlediğinin bir göstergesi.
 
 ---
 

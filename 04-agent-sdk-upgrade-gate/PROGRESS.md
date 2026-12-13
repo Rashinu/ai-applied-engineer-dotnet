@@ -92,7 +92,7 @@ Doğrulanmamış, ileride dikkat edilecek:
 | 2 | Infrastructure (DbContext, migration, Postgres) | ✅ |
 | 3 | Gerçek veri (SDK release notes) + sentetik ajan/tool-call bataryası + adversarial fixture seti | ✅ |
 | 4 | İki-sürümlü test harness (izole probe projeleri, 1.26.0 vs 1.28.0) | ✅ |
-| 5 | ML.NET istatistiksel anlamlılık + Python eval notebook (Sonuç Tablosu'nun kaynağı) | ⬜ |
+| 5 | ML.NET istatistiksel anlamlılık + Python eval notebook (Sonuç Tablosu'nun kaynağı) | ✅ |
 | 6 | Fark-yorumlayıcı ajan + kanıta dayalı karar | ⬜ |
 | 7 | Hash-chained denetim defteri + GitHub Actions CI gate + README'de Sonuç Tablosu | ⬜ |
 | 8 | `docker-compose.yml` + demo GIF + kapanış (README + LinkedIn) | ⬜ |
@@ -325,6 +325,117 @@ Postgres'te sorgulanabilir bir kayıt.
   akışı gibi) karmaşık/yeni konularda bile en azından bazı parçalar
   kullanıcıya bırakılıyordu; bu fazda "yeni kavram = Claude yazsın"
   refleksi dengesiz uygulandı. Faz 5'ten itibaren düzeltilecek.
+
+---
+
+## Faz 5 — ML.NET istatistiksel anlamlılık katmanı (13 Aralık 2026)
+
+- **Durum**: ✅ Review edildi (2026-12-13). ML.NET kısmının kodunu
+  (Postgres sorgusu, pipeline kurulumu, raporlama) kullanıcı adım adım
+  kendisi yazdı — Faz 4'teki geri bildirim (öğrenme dengesizliği)
+  doğrultusunda; Claude sadece proje iskeletini (csproj, CPM paket kaydı,
+  `.slnx` kaydı) ve TODO'larla açıklanmış bir Program.cs taslağı
+  hazırladı, takıldığı her noktada (CS8803, `var` eksikliği, SdkVersion
+  string formatı uyuşmazlığı, LINQ `OrderBy`/`Select` semantiği, ML.NET
+  `Fit`/`nameof` kavramları) çözümü vermedi, önce kavramı açıkladı. Python
+  eval script'i (Sonuç Tablosu'nun kaynağı) Faz 3'teki gibi Claude
+  tarafından yazıldı — veri-hazırlama/istatistik kategorisinde, proje
+  altyapısının bir parçası.
+- **Küçük bir plan revizyonu**: Mimari taslakta "Python eval **notebook**"
+  (Jupyter) yazıyordu; bunun yerine düz bir Python **script**'i tercih
+  edildi (`scripts/generate_results_table.py`). Sebep: Faz 8'deki
+  "tek komutla `docker compose up`" hedefiyle çelişmemesi — bir notebook,
+  sonuçları statik göstermek için ya önceden çalıştırılıp commit edilmeli
+  ya da Jupyter kernel'i Docker imajına eklenmeli, ikisi de bu projenin
+  küçük (~%15-20) Python kapsamına göre gereksiz ek karmaşıklık. Düz
+  script aynı pandas/scipy analizini yapıyor, çıktısı yine bir markdown
+  dosyası (`data/results-table.md`) — portföy kuralı #3'ün ruhuna (gerçek,
+  yeniden üretilebilir Sonuç Tablosu) sadık kalınıyor.
+
+**Yapılanlar**:
+- **Veri çoğaltma**: Faz 4'te her senaryo×sürüm kombinasyonu için sadece
+  1 kayıt vardı — zaman serisi analizi için yetersiz. Her kombinasyonu
+  (McpToolCall×{1.26.0,1.28.0}, ApprovalBinding×{1.26.0,1.28.0}) 10'ar kez
+  daha çalıştırdık (toplam 40 yeni koşum + 4 eski = 44 `BehavioralTrace`
+  kaydı). Yol boyunca gerçek bir hata bulundu ve düzeltildi: `dotnet run
+  --project X` komutu çözüm kökünden çalıştırılınca, X projesinin kodundaki
+  göreli yol (`../AgentSdkUpgradeGate.McpTestServer/...`) **çalışma
+  dizinine göre** değil proje klasörüne göre yazıldığı için MCP sunucu
+  alt-process'i başlatılamadı (`exit code 1`) — çözüm, her koşumu ilgili
+  proje klasörünün **içinden** (`cd` ile) çalıştırmaktı.
+- **`AgentSdkUpgradeGate.ChangePointAnalysis`** adında yeni bir konsol
+  projesi: Postgres'ten bir senaryonun 1.26.0 ve 1.28.0 latency'lerini
+  (açıkça sürüme göre sıralanmış — kronolojik değil, "önce/sonra" kurgusu)
+  çekip `Microsoft.ML.Transforms.DetectChangePointBySsa` ile tek bir zaman
+  serisi olarak analiz ediyor; her nokta için `[Alert, RawScore, PValue,
+  MartingaleValue]` vektörü üretip sürüm sınırının (index 11) etrafında
+  gerçek bir kırılma var mı diye bakıyor.
+
+**Bulgu (dürüstçe raporlanan bir sınırlama)**:
+- Her iki senaryoda da (`McpToolCall`, `ApprovalBinding`), varsayılan
+  pencere parametreleriyle (`trainingWindowSize=10`, `changeHistoryLength=8`,
+  `seasonalityWindowSize=4`) dedektör **gerçek sürüm sınırında (index 11)
+  hiç alarm vermedi**, bunun yerine her iki senaryoda da aynı rastgele
+  pozisyonlarda (7 ve 15) alarm verdi.
+- Bu tesadüf müydü yoksa pencere mekaniğinin bir yapıtı mıydı diye test
+  etmek için parametreler bilerek küçültüldü
+  (`trainingWindowSize=8, changeHistoryLength=6, seasonalityWindowSize=2`)
+  ve tekrar çalıştırıldı — alarm pozisyonları **tamamen değişti** (5, 11,
+  17'ye kaydı). Bu, dedektörün 22 noktalık bu küçük veri setinde pencere
+  parametrelerine aşırı duyarlı ve kararsız olduğunu, index 11'deki tek
+  seferlik alarmın bile gerçek bir sinyal değil şans eseri olduğunu
+  kanıtlıyor.
+- **Karar**: Sonuç Tablosu'nda (Faz 7) ML.NET change-point katmanının
+  çıktısına birincil kanıt olarak güvenilmeyecek; bunun yerine daha
+  sağlam, basit istatistikler (başarı oranı, latency ortalama/p50/p95,
+  sürüm bazında) birincil kanıt olacak. ML.NET katmanının kendisi ve bu
+  sınırlaması da raporda dürüstçe belgelenecek — "denendi, bu veri
+  hacminde güvenilir çıkmadı, kontrollü bir parametre testiyle kanıtlandı"
+  demek, sonucu gizlemekten daha değerli bir mühendislik bulgusu.
+- İki senaryonun (`McpToolCall`/`ApprovalBinding`) **ayrı ayrı** analiz
+  edilmesinin iki sebebi var: (1) farklı API yüzeylerini test ediyorlar —
+  Faz 3'te bulunan gerçek breaking change'lerden biri (PR #9542, approval
+  replay koruması) sadece onay akışını etkiliyor, düz tool çağrısını
+  etkilemiyor, ikisini karıştırmak hangi kırılmanın nereden geldiğini
+  belirsizleştirirdi; (2) iki senaryonun latency dağılımları çok farklı
+  (McpToolCall: 4.5sn-35sn geniş dağılım, ApprovalBinding: 3sn-5.4sn dar
+  dağılım) — tek seride birleştirmek SSA dedektörünün "sürüm farkı" yerine
+  "senaryo farkı"nı yakalamasına yol açardı.
+
+- **Python eval script'i** (`scripts/generate_results_table.py`):
+  Postgres'ten `BehavioralTraces`'i `pandas` ile okuyor, her senaryo×sürüm
+  için tanımlayıcı istatistikleri (n, başarı oranı, latency ortalama/p50/
+  p95) hesaplıyor, `scipy.stats.mannwhitneyu` ile 1.26.0/1.28.0 latency
+  dağılımları arasındaki farkın istatistiksel olarak anlamlı olup
+  olmadığını test ediyor (küçük/normal-olmayan örneklemler için t-testinden
+  daha uygun bir test), ve yukarıdaki ML.NET bulgusunu da (4/4 alarmın
+  yanlış-pozitif olduğu) sayısal bir orana (%100 yanlış-pozitif) çeviriyor.
+  Çıktı: `data/results-table.md`.
+- **Gerçek sonuç**: Mann-Whitney testi her iki senaryoda da anlamlı fark
+  bulmadı (ApprovalBinding p=1.0, McpToolCall p=0.8438 — ikisi de ≥ 0.05).
+  Bu, ML.NET katmanından tamamen bağımsız, sağlam bir ikinci kanıt:
+  **latency açısından 1.26.0→1.28.0 yükseltmesi güvenli** (bu iki senaryo
+  için). ML.NET'in bulamadığı "net bir yanıt"ı, daha basit/uygun bir
+  istatistiksel test verdi — küçük veri setlerinde "daha karmaşık yöntem
+  = daha iyi sonuç" varsayımının yanlış olabileceğinin bir göstergesi.
+
+**Doğrulama sonucu**: `dotnet build` (ChangePointAnalysis) — 0 hata. Her
+iki senaryo için de (`scenarioName` sabiti değiştirilerek) çalıştırıldı,
+22'şer satırlık tablo (index, sürüm, latency, Alert, RawScore, PValue)
+konsola yazdırıldı. `python scripts/generate_results_table.py` — 0 hata,
+`data/results-table.md` üretildi, içeriği doğrulandı.
+
+**Review notları**:
+- Faz 4'teki geri bildirimden sonra ilk kez, yeni/karmaşık bir konuda
+  (ML.NET'in `Fit`/`Estimator`/`Transformer` kalıbı, `nameof`, LINQ
+  `OrderBy`/`Select`, CS8803) kullanıcı kodun tamamını kendisi yazdı,
+  Claude sadece iskelet + TODO + kavram açıklamaları sağladı — Faz 4'teki
+  dengesizlik bu fazda düzeltildi.
+- Bu fazın en değerli dersi, ML.NET'in **başarısız olduğu** an oldu:
+  küçük örneklemde istatistiksel yöntemlerin ne kadar kırılgan olabileceği,
+  bunu doğrulamak için (tahmin etmek yerine) kontrollü bir parametre
+  testi yapmanın gerekliliği — Proje 2'deki "hipotez test etme disiplini"
+  dersinin bu projede tekrarı.
 
 ---
 

@@ -17,3 +17,6 @@ Thumbs.db
 *.env.local
 appsettings.*.local.json
 .claude/
+
+# Kişisel tekrar/pekiştirme pratiği — portföyün parçası değil
+tekrar-pratik/

@@ -1,6 +1,6 @@
 # Ajan SDK Yükseltme Güvenlik Kapısı
 
-> Durum: 🚧 Geliştiriliyor (Faz 1-4 tamamlandı) — ilerleme için
+> Durum: 🚧 Geliştiriliyor (Faz 1-5 tamamlandı) — ilerleme için
 > [PROGRESS.md](./PROGRESS.md)'ye bak.
 
 İki sürüm arasında (`Microsoft.Agents.AI` 1.26.0 → 1.28.0) bir ajan SDK'sının
@@ -32,8 +32,8 @@ Detaylı mimari, faz faz geliştirme süreci ve alınan kararlar için:
 - .NET 10, EF Core + Npgsql (PostgreSQL)
 - Microsoft.Agents.AI (Agent Framework), ModelContextProtocol (MCP C# SDK)
 - ML.NET (`Microsoft.ML.TimeSeries` — `SsaChangePointDetector`)
-- Python (pandas + scikit-learn) — eval notebook, mimarinin küçük ama
-  ayrı bir katmanı
+- Python (pandas + scipy) — Sonuç Tablosu eval script'i, mimarinin küçük
+  ama ayrı bir katmanı (~%15-20 kapsam, bkz. PROGRESS.md Faz 5)
 
 ## Veri Seti (Faz 3)
 
@@ -50,19 +50,30 @@ notes'larını kullanıyor:
 - Bu gerçek veriden çıkarılan, Faz 4'te test edilecek somut breaking
   change'ler: `data/known-breaking-changes.md`
 
+## Sonuç Tablosu (Faz 5 — ön izleme, biçimlendirilmiş hali Faz 7'de README'ye eklenecek)
+
+[data/results-table.md](./data/results-table.md) — Postgres'teki 44 gerçek
+çalıştırmadan (`scripts/generate_results_table.py` ile) üretildi: başarı
+oranı, latency ortalama/p50/p95 (senaryo×sürüm bazında), Mann-Whitney U
+testiyle istatistiksel anlamlılık, ve ML.NET `SsaChangePointDetector`
+katmanının (bu veri hacminde güvenilmez çıkan) yanlış-pozitif oranı.
+
 ## Çalıştırma
 
-Proje gelişim aşamasında (Faz 1-3 tamamlandı). Faz 1-3'ün ürettiği üç
-test projesi ayrı ayrı çalıştırılabilir:
+Proje gelişim aşamasında (Faz 1-5 tamamlandı). Test projeleri ayrı ayrı
+çalıştırılabilir:
 
 ```powershell
-# MCP tool-call senaryosu (McpTestServer'ı kendi başlatır)
+# MCP tool-call senaryosu (McpTestServer'ı kendi başlatır) — proje
+# klasörünün İÇİNDEN çalıştırılmalı (göreli yol çözümü için)
 cd src/AgentSdkUpgradeGate.McpToolCallTest
 dotnet run
+# 1.26.0'a karşı: cd src/AgentSdkUpgradeGate.McpToolCallTest.V126 && dotnet run
 
 # Approval-binding senaryosu
 cd src/AgentSdkUpgradeGate.ApprovalTest
 dotnet run
+# 1.26.0'a karşı: cd src/AgentSdkUpgradeGate.ApprovalTest.V126 && dotnet run
 
 # A2A senaryosu — iki ayrı terminal gerekir
 cd src/AgentSdkUpgradeGate.A2AHost
@@ -70,6 +81,13 @@ dotnet run --urls http://localhost:5265
 # (başka bir terminalde)
 cd src/AgentSdkUpgradeGate.A2AClientTest
 dotnet run
+
+# ML.NET değişim-noktası analizi (Faz 5) — Program.cs'teki scenarioName
+# sabitini "McpToolCall" / "ApprovalBinding" olarak değiştirip çalıştır
+dotnet run --project src/AgentSdkUpgradeGate.ChangePointAnalysis
+
+# Sonuç Tablosu'nu üret (Python, scripts/requirements.txt kurulu olmalı)
+python scripts/generate_results_table.py
 ```
 
 Gerekli: Docker Desktop (`agentsdkgate-postgres` port 5435,

@@ -9,5 +9,6 @@
     <Project Path="src/AgentSdkUpgradeGate.McpToolCallTest.V126/AgentSdkUpgradeGate.McpToolCallTest.V126.csproj" />
     <Project Path="src/AgentSdkUpgradeGate.ApprovalTest/AgentSdkUpgradeGate.ApprovalTest.csproj" />
     <Project Path="src/AgentSdkUpgradeGate.ApprovalTest.V126/AgentSdkUpgradeGate.ApprovalTest.V126.csproj" />
+    <Project Path="src/AgentSdkUpgradeGate.ChangePointAnalysis/AgentSdkUpgradeGate.ChangePointAnalysis.csproj" />
   </Folder>
 </Solution>

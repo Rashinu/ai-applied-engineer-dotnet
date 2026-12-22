@@ -93,7 +93,7 @@ Doğrulanmamış, ileride dikkat edilecek:
 | 3 | Gerçek veri (SDK release notes) + sentetik ajan/tool-call bataryası + adversarial fixture seti | ✅ |
 | 4 | İki-sürümlü test harness (izole probe projeleri, 1.26.0 vs 1.28.0) | ✅ |
 | 5 | ML.NET istatistiksel anlamlılık + Python eval notebook (Sonuç Tablosu'nun kaynağı) | ✅ |
-| 6 | Fark-yorumlayıcı ajan + kanıta dayalı karar | ⬜ |
+| 6 | Fark-yorumlayıcı ajan + kanıta dayalı karar | ✅ |
 | 7 | Hash-chained denetim defteri + GitHub Actions CI gate + README'de Sonuç Tablosu | ⬜ |
 | 8 | `docker-compose.yml` + demo GIF + kapanış (README + LinkedIn) | ⬜ |
 
@@ -436,6 +436,89 @@ konsola yazdırıldı. `python scripts/generate_results_table.py` — 0 hata,
   bunu doğrulamak için (tahmin etmek yerine) kontrollü bir parametre
   testi yapmanın gerekliliği — Proje 2'deki "hipotez test etme disiplini"
   dersinin bu projede tekrarı.
+
+---
+
+## Faz 6 — Fark-yorumlayıcı ajan + kanıta dayalı karar (16-22 Aralık 2026)
+
+- **Durum**: ✅ Review edildi (2026-12-22). Kullanıcı Postgres sorgusunu,
+  deterministik karar mantığını ve ajan prompt/kurgusunu kendisi yazdı —
+  Faz 5'teki dengeyle tutarlı. Claude sadece proje iskeletini (csproj,
+  `.slnx` kaydı, TODO'larla açıklanmış `Program.cs` taslağı) hazırladı;
+  kullanıcı birkaç noktada ("sen düzeltir misin?") Claude'dan doğrudan
+  düzeltme istedi, bunlar aşağıda ayrı not edildi.
+
+**Yapılanlar**:
+- **Karar mantığı (deterministik, koddan)**: `BehavioralTraces`'ten her
+  `ScenarioName` için 1.26.0/1.28.0 gruplarının başarı oranı ve ortalama
+  `LatencyMs`'i LINQ `GroupBy`/`Average` ile hesaplanıyor;
+  `latencyDiffPercent = |latency128 - latency126| / latency126 * 100`;
+  `Decision = "GÜVENLİ"` ancak her iki sürümün başarı oranı yeterince
+  yüksek VE latency farkı `%25`'in altındaysa.
+- **Fark-yorumlayıcı ajan (Microsoft.Extensions.AI + OllamaSharp,
+  `llama3.2:3b`, port 11437)**: Ajana `instructions` ile açıkça "KARARI SEN
+  VERMEYECEKSİN, karar zaten verildi, bu kararı GEREKÇELENDİR, sayıları
+  uydurma" deniyor — Proje 3'teki "karar koddan, açıklama modelden" dersinin
+  tekrarı. Her senaryo için prompt'a hesaplanmış sayılar +
+  `data/known-breaking-changes.md` içeriği (Faz 3'ten) veriliyor, ajanın
+  cevabı konsola ve `data/agent-analysis-results.md`'ye yazılıyor.
+
+**Karşılaşılan hatalar ve düzeltmeler**:
+- Yanlış entity alan adları (`SuccessRate`, `AvgLatencyMs` yok; gerçek
+  alanlar `Succeeded`/`LatencyMs`) — kullanıcı isteğiyle Claude düzeltti.
+- `AgentSession.Create()` böyle bir statik metot yok; doğrusu
+  `await agent.CreateSessionAsync()` (instance, async) — `McpToolCallTest`
+  projesindeki çalışan örnek referans alınarak kullanıcı düzeltti.
+- `ChatClientAgentOptions.Instructions` diye bir property yok (CS0117) —
+  throwaway bir reflection probe projesiyle gerçek constructor'lar/
+  property'ler çıkarıldı; doğrusu `instructions:` parametresiyle basit
+  constructor.
+- `AppContext.BaseDirectory` ile göreli yol kurmak derleme çıktı klasörüne
+  (`bin/Debug/net10.0/`) göre çözülüyor, proje klasörüne göre değil — Faz
+  5'teki aynı dersin tekrarı; düz `"../../data/..."` yolu (proje
+  klasöründen `dotnet run` varsayımıyla) doğru çözüm.
+- Ollama portu yanlış yazılmıştı (`11434` varsayılan yerine bu projenin
+  izole container portu `11437` olmalıydı).
+- `HttpClient.Timeout` önce 100sn (varsayılan) sonra 300sn (5dk) yetmedi;
+  ham Ollama HTTP API'sine doğrudan `curl` ile izole test yapılınca (.NET
+  katmanı tamamen devre dışı bırakılarak) gerçek sebep bulundu: ~3.1KB'lık
+  gerçekçi bir prompt bu CPU-only Docker Ollama kurulumunda **116 saniye**
+  sürüyor — kod hatası değil, ortam/model performans gerçeği. Timeout 10
+  dakikaya çıkarılınca sorun çözüldü.
+- **Floating-point eşitlik hatası** (en önemli bulgu): `Decision` mantığı
+  `SuccessRate126 == 100` gibi tam eşitlik kontrolü kullanıyordu, ama
+  `Average(bt => bt.Succeeded ? 1.0 : 0.0) * 100` yuvarlama hatası yüzünden
+  gerçek %100 başarı durumunda bile `99.99999999999999` çıkıyordu — `==`
+  hep `false` dönüyor, her iki senaryo da yanlışlıkla "İNCELEME GEREKİYOR"
+  çıkıyordu (Faz 5'in Mann-Whitney sonucuyla çelişerek). Düzeltme: tam
+  eşitlik yerine tolerans (`>= 99.9`). Kullanıcı bu düzeltmeyi uygularken
+  yanlışlıkla `latencyDiffPercent < 25` koşulunu da sildi — bu ayrı bir
+  hataydı (incelenip fark edildi, kasıtsız olduğu doğrulandı, geri eklendi).
+
+**Doğrulama sonucu**: `dotnet build` — 0 hata (ilgisiz bir EF Core paket-
+sürüm uyarısı hariç). `dotnet run` — her iki senaryo (`ApprovalBinding`,
+`McpToolCall`) için `Karar: GÜVENLİ` çıktısı doğrulandı (latency farkı
+sırasıyla %1.66 ve %6.71, ikisi de %25 sınırının çok altında) — Faz 5'in
+istatistiksel sonucuyla tutarlı.
+
+**Bilinen sınırlama (dürüstçe not edilen, düzeltilmeyen)**: Ajanın
+(`llama3.2:3b`, küçük model) ürettiği gerekçe metni tekrarlı ve
+`known-breaking-changes.md`'nin tamamını (ilgisiz kırılmalar dahil) her
+senaryoya kopyalıyor, o senaryoyla asıl ilgili olan kırılmayı seçip öne
+çıkarmıyor. Prompt/model iyileştirmesi şimdilik kapsam dışı bırakıldı,
+gelecekte ele alınabilecek bir not olarak bırakıldı.
+
+**Review notları**:
+- Bu faz, Proje 3'teki "karar koddan, açıklama modelden" dersinin üçüncü
+  tekrarı oldu — ve bu kez dersin **kendisinin de kırılgan olabileceği**
+  görüldü: deterministik kod bile floating-point gibi düşük seviyeli bir
+  detayda yanlış karar üretebiliyor. "Karar koddan" güvencesi, kodun
+  kendisinin doğru yazıldığı varsayımına dayanıyor — bu varsayımı asla
+  gözden kaçırmamak gerekiyor.
+- `double == double` tam eşitlik hatası, önceki fazlarda görülmemiş yeni
+  bir C# dersiydi; kullanıcı düzeltmeyi uygularken yan bir koşulu
+  (latency) yanlışlıkla silmesi, "neden" anlaşılmadan yapılan düzeltmelerin
+  riskini gösterdi — düzeltmeden önce mantığı tam anlamak önemli.
 
 ---
 

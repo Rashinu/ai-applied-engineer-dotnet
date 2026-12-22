@@ -1,6 +1,6 @@
 # Ajan SDK Yükseltme Güvenlik Kapısı
 
-> Durum: 🚧 Geliştiriliyor (Faz 1-5 tamamlandı) — ilerleme için
+> Durum: 🚧 Geliştiriliyor (Faz 1-6 tamamlandı) — ilerleme için
 > [PROGRESS.md](./PROGRESS.md)'ye bak.
 
 İki sürüm arasında (`Microsoft.Agents.AI` 1.26.0 → 1.28.0) bir ajan SDK'sının
@@ -58,9 +58,22 @@ oranı, latency ortalama/p50/p95 (senaryo×sürüm bazında), Mann-Whitney U
 testiyle istatistiksel anlamlılık, ve ML.NET `SsaChangePointDetector`
 katmanının (bu veri hacminde güvenilmez çıkan) yanlış-pozitif oranı.
 
+## Fark-Yorumlayıcı Ajan (Faz 6)
+
+`src/AgentSdkUpgradeGate.DiffInterpreterAgent` — karar **deterministik
+C# kodundan** gelir (başarı oranı + latency farkı eşikleri), bir LLM ajanı
+(Ollama, `llama3.2:3b`) ise sadece bu kararı Faz 3'teki gerçek breaking
+change listesine (`data/known-breaking-changes.md`) referansla
+gerekçelendirir — karar asla modelden gelmez. Çıktı:
+[data/agent-analysis-results.md](./data/agent-analysis-results.md).
+Doğrulanan sonuç: her iki senaryo (`ApprovalBinding`, `McpToolCall`) için
+`GÜVENLİ`, Faz 5'teki Mann-Whitney bulgusuyla tutarlı. Bilinen sınırlama:
+küçük modelin ürettiği gerekçe metni tekrarlı; ayrıntı için PROGRESS.md
+Faz 6.
+
 ## Çalıştırma
 
-Proje gelişim aşamasında (Faz 1-5 tamamlandı). Test projeleri ayrı ayrı
+Proje gelişim aşamasında (Faz 1-6 tamamlandı). Test projeleri ayrı ayrı
 çalıştırılabilir:
 
 ```powershell
@@ -88,6 +101,10 @@ dotnet run --project src/AgentSdkUpgradeGate.ChangePointAnalysis
 
 # Sonuç Tablosu'nu üret (Python, scripts/requirements.txt kurulu olmalı)
 python scripts/generate_results_table.py
+
+# Fark-yorumlayıcı ajan (Faz 6) — Postgres + Ollama ayakta olmalı
+cd src/AgentSdkUpgradeGate.DiffInterpreterAgent
+dotnet run
 ```
 
 Gerekli: Docker Desktop (`agentsdkgate-postgres` port 5435,

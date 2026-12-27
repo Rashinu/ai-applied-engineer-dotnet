@@ -91,7 +91,7 @@ manifestleri, ML.NET drift izleme katmanı.
 |---|---|---|
 | 1 | Proje iskeleti + Madde 0 (paket/şema doğrulama) + domain entity'leri | ✅ |
 | 2 | Infrastructure (Postgres, DbContext, migration — sentetik PMS kaydı) | ✅ |
-| 3 | Çok-formatlı sentetik doküman üretimi (PDF/HTML/XML/EML, OTA şemasına dayalı) | ⬜ |
+| 3 | Çok-formatlı sentetik doküman üretimi (PDF/HTML/XML/EML, OTA şemasına dayalı) | ⬜ devam ediyor |
 | 4 | Yapılandırılmış çıkarım ajanı (grounding/alıntı zorunlu) | ⬜ |
 | 5 | Mutabakat motoru (deterministik karşılaştırma + açıklayıcı ajan) | ⬜ |
 | 6 | Bozulma-enjeksiyon harness'i (Python, RAGStress uyarlaması) | ⬜ |
@@ -233,6 +233,60 @@ doğrulandı.
   "mekanik/boilerplate" ile "domain tasarımı" arasındaki sınırın bazen
   faz sınırlarını net kesmediğinin bir göstergesi; karar yine de
   kullanıcıyla birlikte (Claude tek başına karar vermeden) netleştirildi.
+
+---
+
+## Faz 3 — Çok-formatlı sentetik doküman üretimi (iskelet, 27 Aralık 2026)
+
+- **Durum**: ⬜ Devam ediyor (iskelet kuruldu, üretim mantığı henüz
+  yazılmadı — bir sonraki oturumda kullanıcı tarafından yazılacak).
+
+**Yapılanlar — Madde 0**:
+- `QuestPDF` 2026.9.2 — PDF **üretimi** için (`PdfPig`, Faz 1'de doğrulanan,
+  sadece PDF **okuma/parse** içindi, üretemez — bu eksik fark edilip
+  tamamlandı). `net10.0` ile throwaway probe projesinde 0 hata restore +
+  build. Lisans notu: QuestPDF'in belirli bir ciro eşiğinin altındaki
+  bireyler/küçük şirketler için ücretsiz "Community" lisansı var — kişisel
+  portföy projesi olduğumuz için uygun.
+- XML için ekstra pakete gerek yok, .NET'in yerleşik `System.Xml.Linq`'u
+  yeterli. `MimeKit` (EML) ve `HtmlAgilityPack` (HTML) Faz 1'de zaten
+  doğrulanmıştı.
+
+**Yapılanlar — entity düzeltmesi (Faz 1'e geri dönük bir eksik)**:
+- `ReservationDocument`'ta `Format`, `Channel`, `RawContent` alanları hiç
+  yoktu — Faz 3'e başlarken fark edildi (doküman üretimi/çıkarımı için
+  zorunlu). Kullanıcı bir `DocumentFormat` enum'u ekledi (ilk denemede
+  scope dışı değerler — `DOCX`/`TXT`/`JSON` — içeriyordu, asıl ihtiyaç
+  olan `EML` eksikti); kullanıcının açık isteğiyle ("sen halleder misin")
+  Claude düzeltti: enum artık `Pdf/Html/Xml/Eml`, ayrıca `Channel`
+  (`string`) ve `RawContent` (`byte[]`) eklendi. Yeni migration
+  (`AddDocumentFormatAndContent`) oluşturulup uygulandı.
+
+**Yapılanlar — proje iskeleti**:
+- `ReservationReconciliationGate.DocumentGenerator` konsol projesi —
+  `QuestPDF`/`MimeKit`/`HtmlAgilityPack` paket referansları + Domain/
+  Infrastructure proje referansları, `.slnx`'e eklendi.
+- TODO'larla açıklanmış bir `Program.cs` taslağı: QuestPDF lisans ayarı,
+  Postgres bağlantısı, sentetik rezervasyon temel verisi, dört format
+  için ayrı üretim fonksiyonu iskeleti, ve **bilinçli bir kapsam notu**:
+  `PmsReservationRecord` üretimi bu fazda YOK — "sistemde ne yazıyor"
+  verisi, Faz 6'daki bozulma-enjeksiyonunun bir parçası olacak (temiz
+  eşleşen kayıtlar + kasıtlı bozuk kayıtlar orada üretilecek).
+
+**Doğrulama sonucu**: `dotnet build` (tüm çözüm) — 0 uyarı, 0 hata.
+Üretim mantığı henüz yazılmadığı için çalıştırma testi yok.
+
+**Review notları**:
+- Bu faz, "mekanik/boilerplate" ile "domain tasarımı" arasındaki sınırın
+  Faz 2'de de yaşadığımız gibi net olmadığını bir kez daha gösterdi —
+  `Format`/`RawContent` eksikliği, aslında Faz 1'de fark edilmesi gereken
+  bir şeydi, Faz 3'e geçerken ortaya çıktı. Fazlar arasında geri dönüp
+  önceki bir entity'yi düzeltmek, bu projenin doğal bir parçası olacak
+  gibi görünüyor — katı bir "faz bitti, geri dönülmez" kuralı yerine.
+- Bilinçli bir kapsam kararı: üretim kodunu bugün yazmak yerine bir
+  sonraki oturuma bırakmak — her format (QuestPDF, MimeKit,
+  HtmlAgilityPack) kullanıcı için yeni bir kütüphane, aceleyle yazılırsa
+  öğrenme kısmı sığ kalır riski vardı.
 
 ---
 

@@ -7,4 +7,18 @@ public class ReservationDocument
     public DateTime ReservationDate { get; set; }
     
     public Guid DocumentID { get; set; }
+
+    public DocumentFormat Format { get; set; }
+
+    public string Channel { get; set; } = string.Empty;
+
+    public byte[] RawContent { get; set; } = [];
+}
+
+public enum DocumentFormat
+{
+    Pdf,
+    Html,
+    Xml,
+    Eml
 }

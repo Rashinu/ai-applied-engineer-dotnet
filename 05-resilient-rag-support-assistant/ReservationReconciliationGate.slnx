@@ -1,0 +1,6 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ReservationReconciliationGate.Domain/ReservationReconciliationGate.Domain.csproj" />
+    <Project Path="src/ReservationReconciliationGate.Infrastructure/ReservationReconciliationGate.Infrastructure.csproj" />
+  </Folder>
+</Solution>

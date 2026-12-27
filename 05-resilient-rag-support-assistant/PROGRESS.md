@@ -89,8 +89,8 @@ manifestleri, ML.NET drift izleme katmanı.
 
 | Faz | İçerik | Durum |
 |---|---|---|
-| 1 | Proje iskeleti + Madde 0 (paket/şema doğrulama) + domain entity'leri | ⬜ |
-| 2 | Infrastructure (Postgres, DbContext, migration — sentetik PMS kaydı) | ⬜ |
+| 1 | Proje iskeleti + Madde 0 (paket/şema doğrulama) + domain entity'leri | ✅ |
+| 2 | Infrastructure (Postgres, DbContext, migration — sentetik PMS kaydı) | ✅ |
 | 3 | Çok-formatlı sentetik doküman üretimi (PDF/HTML/XML/EML, OTA şemasına dayalı) | ⬜ |
 | 4 | Yapılandırılmış çıkarım ajanı (grounding/alıntı zorunlu) | ⬜ |
 | 5 | Mutabakat motoru (deterministik karşılaştırma + açıklayıcı ajan) | ⬜ |
@@ -103,15 +103,136 @@ revize edilir.
 
 ---
 
-## Bilinen Riskler / Madde 0'da Doğrulanacaklar (henüz doğrulanmadı)
+## Faz 1 — Proje iskeleti + Madde 0 + domain entity'leri (27 Aralık 2026)
 
-- OTA HotelResNotif XML şemasının güncel/erişilebilir bir referansının
-  (örnek XML + şema dokümantasyonu) gerçekten bulunup bulunamayacağı.
-- .NET'te PDF/HTML/XML/EML ayrıştırma için hangi kütüphanelerin (ücretsiz,
-  net10.0 uyumlu) kullanılacağı.
-- Microsoft.Agents.AI / Microsoft.Extensions.AI'ın güncel sürümünün
-  (radar'da 1.29.0/11.1.0 görülüyor) `net10.0` ile uyumluluğu — Faz 1'de
-  reflection/restore ile doğrulanacak.
+- **Durum**: ✅ Review edildi (2026-12-27). Dört entity'nin tamamı
+  kullanıcı tarafından yazıldı — Proje 4 Faz 1'deki pratik-engel istisnası
+  burada uygulanmadı, bu projede ilk fazdan itibaren normal rol dağılımına
+  dönüldü. Claude sadece Madde 0 doğrulamasını ve mekanik iskeleti
+  (`global.json`, `Directory.Build.props`, `Directory.Packages.props`,
+  `.slnx`, boş Domain `.csproj`) hazırladı.
+
+**Yapılanlar — Madde 0 (throwaway probe projesiyle gerçek doğrulama)**:
+- `Microsoft.Agents.AI` 1.29.0, `Microsoft.Extensions.AI` 11.1.0,
+  `ModelContextProtocol` 2.5.0 — radar'ın 20 Aralık taramasında bahsettiği
+  sürümler, `dotnet package search` ile nuget.org'da gerçekten var olduğu
+  doğrulandı. Radar'ın "MCP SDK 2.5.0 net8/9'u düşürüp net11 ekledi"
+  uyarısı, bizim `net10.0`'ımızı etkilemiyor — throwaway bir probe
+  projesiyle üçü birlikte `net10.0` ile restore + build denendi, 0 hata.
+- Doküman ayrıştırma kütüphaneleri (`MimeKit` 5.2.0 — EML,
+  `HtmlAgilityPack` 1.13.2 — HTML, `PdfPig` 0.1.16 — PDF; XML için .NET'in
+  yerleşik `System.Xml.Linq`'u kullanılacak) aynı probe projesinde
+  yukarıdaki üç paketle birlikte test edildi — 6 paket birden `net10.0`
+  ile 0 hata restore + build oldu.
+- **OTA HotelResNotifRQ XML şeması**: WebSearch ile doğrulandı — temel
+  XSD'nin kendisi opentravel.org'un lisansı arkasında olsa da, format
+  gerçek ve kamuya belgelenmiş (Booking.com, SiteMinder, RateGain, Agoda
+  geliştirici dokümantasyonlarında birebir aynı şemaya — 2003/05 OTA
+  namespace, `ResStatus`: Commit/Modify/Cancel — referans veriyor).
+  Sentetik dokümanlarımızın yapısı bu vendor dokümantasyonlarına
+  dayandırılacak.
+- Namespace/çözüm adı tartışıldı (`AskUserQuestion`) — klasör adı
+  (`05-resilient-rag-support-assistant`, radar'daki AA başlığını koruyor)
+  ile C# namespace'i ayrıştırıldı: **`ReservationReconciliationGate`**
+  seçildi, çünkü artık yaptığımız şeyi (mutabakat kontrolü) klasör adından
+  daha doğru yansıtıyor.
+
+**Yapılanlar — Domain entity'leri (kullanıcı tarafından yazıldı)**:
+- `ReservationDocument` — kaynak doküman (format, kanal, ham içerik,
+  alınma zamanı) + `ReservationId` (aynı rezervasyona ait birden fazla
+  dokümanı gruplamak için) + kendi `DocumentID`'si.
+- `ExtractedReservationData` — bir dokümandan LLM'in çıkardığı
+  yapılandırılmış alanlar; sadece `DocumentId`'yi tutuyor,
+  `ReservationId`'yi tutmuyor (zaten `ReservationDocument` üzerinden
+  türetilebilir — kullanıcı bunu kendi fark edip düzeltti).
+- `PmsReservationRecord` — sistemin kendisinden gelen ("otomatik
+  entegrasyonla düşmüş") hal; hem `ReservationId`'yi (asıl mutabakat
+  anahtarı) hem `DocumentID`'yi (hangi doküman bu PMS kaydını tetikledi,
+  izleme amaçlı) tutuyor — burada ikisinin de ayrı amacı olduğu için
+  (biri join anahtarı, biri izleme) ikisi birlikte doğru.
+- `ReconciliationResult` — **dar/narrow tasarım** (alan başına bir satır):
+  `ReservationId`, `FieldName`, `DocumentValue`, `PmsValue`, `IsMatch`
+  (bool, deterministik), `Explanation` (nullable, Faz 5'te LLM doldurur).
+  Her business alanını ayrı property olarak tekrar eden "wide" tasarıma
+  karşı tercih edildi — "karar koddan, açıklama modelden" deseninin bu
+  projedeki somutlaşmış hali.
+
+**Düzeltilen gerçek tasarım hataları (kullanıcı kendi fark etti/sordu)**:
+- İlk taslakta `CheckInDate`/`CheckOutDate`/`GuestCount` `string` tipinde
+  yazılmıştı — mutabakat motoru bu alanları karşılaştıracağı için bu,
+  format farkından kaynaklanan yanlış-pozitif/yanlış-negatif riski
+  taşıyordu; `DateTime`/`int`'e çevrildi.
+- `ExtractedReservationData`'da başta hem `DocumentId` hem `ReservationId`
+  tutulmuştu (gereksiz tekrar) — tartışıldıktan sonra sadece `DocumentId`
+  bırakıldı.
+- Dosya oluşturma sırasında bir kopyala-yapıştır kalıntısı (`CS0101` aynı
+  sınıfın iki dosyada tanımlanması) fark edilip düzeltildi.
+- `Persons` (misafir isim listesi) ile `GuestCount` arasındaki olası
+  tekrar tartışıldı — bilinçli olarak **ikisi de tutuldu**, çünkü ikisi de
+  aynı dokümandan ayrı çıkarıldığı için aralarındaki bir uyuşmazlık
+  (ör. doküman "2 kişi" derken sadece 1 isim listelemiş olması) kendi
+  başına bir veri-kalitesi sinyali olabilir.
+
+**Doğrulama sonucu**: `dotnet build` — 0 uyarı, 0 hata, dört entity de
+derleniyor.
+
+**Review notları**:
+- Bu faz, kullanıcının bu projede **ilk kez sıfırdan tüm entity tasarımını
+  kendi başına yaptığı** an oldu (Proje 4 Faz 1'deki istisna burada
+  uygulanmadı) — ve gerçek, öğretici tasarım hataları (string tarihler,
+  yanlış yerde tekrar eden alan, sınıf çakışması) kendi sorularıyla
+  (“şimdi eşlemiyor muyuz?”, “bu constructor ne anlama geliyor?”) ortaya
+  çıkıp düzeltildi. Bu, önceki fazlardaki (Proje 4 Faz 5) "Claude çözümü
+  vermeden önce kavramı açıklar" pratiğinin aynı şekilde işlediğini
+  gösteriyor.
+- `PmsReservationRecord`'da hem `ReservationId` hem `DocumentID` tutma
+  kararı, ilk bakışta `ExtractedReservationData`'daki tekrar hatasına
+  benziyor gibi göründü, ama aslında **farklı bir durum** — bu ayrımı
+  (hangi tekrarın gerçek bir hata, hangisinin kasıtlı/faydalı bir çift
+  anahtar olduğunu) ayırt edebilmek, bu fazın en ince noktasıydı.
+
+---
+
+## Faz 2 — Infrastructure (Postgres, DbContext, migration) (27 Aralık 2026)
+
+- **Durum**: ✅ Review edildi (2026-12-27). Proje 1-4'teki aynı istisna
+  (DbContext/migration kurulumu, tekrarlayan mekanik desen, düşük öğrenme
+  değeri) uygulandı — tamamı Claude tarafından yapıldı. Tek istisna
+  içindeki bir karar (`ReconciliationResult`'a `ResultId` eklenmesi)
+  kullanıcıyla birlikte, Faz 1'in bir devamı olarak netleştirildi.
+
+**Yapılanlar**:
+- Birincil anahtar tasarımı netleştirildi (entity'lerin çoğunda kendi
+  ayrı bir `Id`'si yoktu, sadece FK'ler vardı): `ReservationDocument` →
+  `DocumentID`, `ExtractedReservationData` → `DocumentID` (1 doküman = 1
+  çıkarım varsayımı, V1 kapsamında), `PmsReservationRecord` →
+  `ReservationId` (1 rezervasyon = 1 güncel PMS kaydı varsayımı),
+  `ReconciliationResult` → yeni eklenen `ResultId` (çünkü `ReservationId`
+  + `FieldName` tek başına güvenli bir anahtar değil — mutabakat tekrar
+  çalıştırılırsa aynı alan için ikinci bir satır oluşabilir).
+- `ReservationReconciliationGate.Infrastructure` class library —
+  `ReservationReconciliationGateDbContext` (4 `DbSet`, `OnModelCreating`'de
+  yukarıdaki açık `HasKey` tanımları) + `IDesignTimeDbContextFactory`
+  (Proje 4'teki aynı desen).
+- `reconciliationgate-postgres` container'ı, port **5436** (bu makinedeki
+  diğer projelerin portlarından — 5432, 5434, 5435, 5440 — ayrı),
+  `unless-stopped` restart policy'siyle.
+- Migration (`InitialCreate`) oluşturuldu ve uygulandı.
+
+**Doğrulama sonucu**: `dotnet build` — 0 uyarı, 0 hata. `dotnet ef
+database update` başarılı; `docker exec reconciliationgate-postgres psql
+... \dt` ile 4 tablo (`ReservationDocuments`, `ExtractedReservationData`,
+`PmsReservationRecords`, `ReconciliationResults`) + `__EFMigrationsHistory`
+doğrulandı.
+
+**Review notları**:
+- Bu fazda normalde "sadece mekanik" olması gereken DbContext kurulumu,
+  aslında Faz 1'in bir parçası olması gereken bir tasarım kararını
+  (hangi entity'nin birincil anahtarı ne olmalı) su yüzüne çıkardı —
+  üç entity'de hiç kendi anahtarı yoktu, sadece FK'ler vardı. Bu,
+  "mekanik/boilerplate" ile "domain tasarımı" arasındaki sınırın bazen
+  faz sınırlarını net kesmediğinin bir göstergesi; karar yine de
+  kullanıcıyla birlikte (Claude tek başına karar vermeden) netleştirildi.
 
 ---
 

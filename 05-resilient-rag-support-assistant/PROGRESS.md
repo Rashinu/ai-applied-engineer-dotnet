@@ -91,7 +91,7 @@ manifestleri, ML.NET drift izleme katmanı.
 |---|---|---|
 | 1 | Proje iskeleti + Madde 0 (paket/şema doğrulama) + domain entity'leri | ✅ |
 | 2 | Infrastructure (Postgres, DbContext, migration — sentetik PMS kaydı) | ✅ |
-| 3 | Çok-formatlı sentetik doküman üretimi (PDF/HTML/XML/EML, OTA şemasına dayalı) | ⬜ devam ediyor |
+| 3 | Çok-formatlı sentetik doküman üretimi (PDF/HTML/XML/EML, OTA şemasına dayalı) | ✅ |
 | 4 | Yapılandırılmış çıkarım ajanı (grounding/alıntı zorunlu) | ⬜ |
 | 5 | Mutabakat motoru (deterministik karşılaştırma + açıklayıcı ajan) | ⬜ |
 | 6 | Bozulma-enjeksiyon harness'i (Python, RAGStress uyarlaması) | ⬜ |
@@ -236,10 +236,11 @@ doğrulandı.
 
 ---
 
-## Faz 3 — Çok-formatlı sentetik doküman üretimi (iskelet, 27 Aralık 2026)
+## Faz 3 — Çok-formatlı sentetik doküman üretimi (27-29 Aralık 2026)
 
-- **Durum**: ⬜ Devam ediyor (iskelet kuruldu, üretim mantığı henüz
-  yazılmadı — bir sonraki oturumda kullanıcı tarafından yazılacak).
+- **Durum**: ✅ Review edildi (2026-12-29). İskelet 27 Aralık'ta kuruldu,
+  üretim mantığının tamamı (dört format fonksiyonu + TODO 4/5) 29
+  Aralık'ta kullanıcı tarafından yazıldı, uçtan uca doğrulandı.
 
 **Yapılanlar — Madde 0**:
 - `QuestPDF` 2026.9.2 — PDF **üretimi** için (`PdfPig`, Faz 1'de doğrulanan,
@@ -273,8 +274,44 @@ doğrulandı.
   verisi, Faz 6'daki bozulma-enjeksiyonunun bir parçası olacak (temiz
   eşleşen kayıtlar + kasıtlı bozuk kayıtlar orada üretilecek).
 
-**Doğrulama sonucu**: `dotnet build` (tüm çözüm) — 0 uyarı, 0 hata.
-Üretim mantığı henüz yazılmadığı için çalıştırma testi yok.
+**Yapılanlar — üretim mantığı (29 Aralık 2026, kullanıcı tarafından yazıldı)**:
+- Dört format fonksiyonu da yazıldı: `GeneratePdf` (QuestPDF fluent API —
+  `Document.Create(...).GeneratePdf()`), `GenerateHtml` (düz string/UTF8),
+  `GenerateXml` (`System.Xml.Linq`, OTA `HotelResNotifRQ` yapısına
+  benzer), `GenerateEml` (MimeKit `MimeMessage` + `.WriteTo(stream)`).
+  Her biri aynı `SyntheticReservation` record'undan (tek kaynak veri)
+  üretim yapıyor — dört format da aynı rezervasyonu anlatıyor.
+- TODO 4/5: `reservation1` örneği oluşturuluyor, dört format için de
+  `ReservationDocument` nesnesi kurulup `DbContext` üzerinden
+  kaydediliyor (`DocumentID` her formatta farklı, `ReservationId` aynı —
+  gruplama anahtarı).
+- Faz 4'ün (extraction) nasıl tasarlanacağına dair önemli bir mimari
+  karar netleşti: extraction **LLM tabanlı ve genelleyebilen** olacak
+  (bizim kendi ürettiğimiz şablonlara sıkı bağlı regex/parsing yerine) —
+  kullanıcının gerçek işindeki farklı formatlı belgelerle de çalışabilmesi
+  ve projenin portföyde daha güçlü durması için bilinçli tercih edildi.
+
+**Bu oturumda düzeltilen hatalar**:
+- `record ReservationDocument(...)` adında Domain'deki `ReservationDocument`
+  class'ıyla aynı isimde ikinci bir tip tanımlanmıştı (IntelliSense
+  önerisiyle) — isim çakışması `CS7036`'ya yol açtı (positional record'un
+  zorunlu constructor parametreleri karşılanmadan obje başlatıcı
+  kullanılmaya çalışılıyordu). Kullanıcının açık isteğiyle Claude sildi.
+- TODO 2'de aynı değişken adıyla (`reservation1`) iki tanım vardı (biri
+  placeholder metni olduğu gibi bırakılmış, bozuk söz dizimli) — bozuk
+  olan silindi.
+- `db.SaveChanges()` hiç çağrılmamıştı — `Add(...)` sadece bellekte
+  izlemeye alır, kalıcı yazmaz; eklenince veri Postgres'e düştü.
+- `GenerateXml`'de kök elemana `xmlns` düz bir `XAttribute` olarak
+  eklenmişti — elemanın adı namespace'siz olduğu için çalışma zamanında
+  `XmlException` (prefix redefinition) fırlatıyordu. `XNamespace` ile
+  elemanın adının bir parçası yapılarak düzeltildi.
+
+**Doğrulama sonucu**: `dotnet build` — 0 hata. `dotnet run` ile dört
+format da üretilip kaydedildi; `docker exec reconciliationgate-postgres
+psql ... SELECT ...` ile `ReservationDocuments` tablosunda aynı
+`ReservationId` altında `Format` 0/1/2/3 (Pdf/Html/Xml/Eml) dört satır
+doğrulandı.
 
 **Review notları**:
 - Bu faz, "mekanik/boilerplate" ile "domain tasarımı" arasındaki sınırın
@@ -283,10 +320,16 @@ doğrulandı.
   bir şeydi, Faz 3'e geçerken ortaya çıktı. Fazlar arasında geri dönüp
   önceki bir entity'yi düzeltmek, bu projenin doğal bir parçası olacak
   gibi görünüyor — katı bir "faz bitti, geri dönülmez" kuralı yerine.
-- Bilinçli bir kapsam kararı: üretim kodunu bugün yazmak yerine bir
-  sonraki oturuma bırakmak — her format (QuestPDF, MimeKit,
-  HtmlAgilityPack) kullanıcı için yeni bir kütüphane, aceleyle yazılırsa
-  öğrenme kısmı sığ kalır riski vardı.
+- IDE autocomplete'in önerdiği kodun (duplicate `ReservationDocument`
+  record'u, eksik reservation alanları içeren ilk `GenerateEml` taslağı)
+  kör kabul edilmemesi gerektiği iki kez somut olarak ortaya çıktı —
+  kullanıcı bunu kendi fark edip sorguladı, bu projenin genel
+  "AI önerisini kendi tasarım niyetinle doğrula" alışkanlığının iyi bir
+  örneği oldu.
+- Faz 4'ün LLM-tabanlı/genelleyebilen extraction olarak tasarlanması
+  kararı, projenin "sadece sentetik veriyle çalışan dar bir demo" yerine
+  kullanıcının gerçek iş alanını daha güçlü yansıtan bir yöne çekiyor —
+  Faz 4'e başlarken bu kararı hatırlamak gerekiyor.
 
 ---
 

@@ -14,6 +14,7 @@ public class ReservationReconciliationGateDbContext : DbContext
     public DbSet<ExtractedReservationData> ExtractedReservationData => Set<ExtractedReservationData>();
     public DbSet<PmsReservationRecord> PmsReservationRecords => Set<PmsReservationRecord>();
     public DbSet<ReconciliationResult> ReconciliationResults => Set<ReconciliationResult>();
+    public DbSet<ExtractionEvidence> ExtractionEvidence => Set<ExtractionEvidence>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -21,5 +22,6 @@ public class ReservationReconciliationGateDbContext : DbContext
         modelBuilder.Entity<ExtractedReservationData>().HasKey(e => e.DocumentID);
         modelBuilder.Entity<PmsReservationRecord>().HasKey(p => p.ReservationId);
         modelBuilder.Entity<ReconciliationResult>().HasKey(r => r.ResultId);
+        modelBuilder.Entity<ExtractionEvidence>().HasKey(e => e.EvidenceId);
     }
 }

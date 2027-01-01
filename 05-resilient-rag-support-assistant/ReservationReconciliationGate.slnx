@@ -3,5 +3,6 @@
     <Project Path="src/ReservationReconciliationGate.Domain/ReservationReconciliationGate.Domain.csproj" />
     <Project Path="src/ReservationReconciliationGate.Infrastructure/ReservationReconciliationGate.Infrastructure.csproj" />
     <Project Path="src/ReservationReconciliationGate.DocumentGenerator/ReservationReconciliationGate.DocumentGenerator.csproj" />
+    <Project Path="src/ReservationReconciliationGate.ExtractionAgent/ReservationReconciliationGate.ExtractionAgent.csproj" />
   </Folder>
 </Solution>

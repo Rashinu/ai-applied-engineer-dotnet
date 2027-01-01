@@ -92,7 +92,7 @@ manifestleri, ML.NET drift izleme katmanı.
 | 1 | Proje iskeleti + Madde 0 (paket/şema doğrulama) + domain entity'leri | ✅ |
 | 2 | Infrastructure (Postgres, DbContext, migration — sentetik PMS kaydı) | ✅ |
 | 3 | Çok-formatlı sentetik doküman üretimi (PDF/HTML/XML/EML, OTA şemasına dayalı) | ✅ |
-| 4 | Yapılandırılmış çıkarım ajanı (grounding/alıntı zorunlu) | ⬜ |
+| 4 | Yapılandırılmış çıkarım ajanı (grounding/alıntı zorunlu) | ✅ |
 | 5 | Mutabakat motoru (deterministik karşılaştırma + açıklayıcı ajan) | ⬜ |
 | 6 | Bozulma-enjeksiyon harness'i (Python, RAGStress uyarlaması) | ⬜ |
 | 7 | Eval harness (Python) — precision/recall, Wilson CI, Sonuç Tablosu | ⬜ |
@@ -330,6 +330,114 @@ doğrulandı.
   kararı, projenin "sadece sentetik veriyle çalışan dar bir demo" yerine
   kullanıcının gerçek iş alanını daha güçlü yansıtan bir yöne çekiyor —
   Faz 4'e başlarken bu kararı hatırlamak gerekiyor.
+
+---
+
+## Faz 4 — Yapılandırılmış çıkarım ajanı (LLM tabanlı, grounding zorunlu) (1 Ocak 2027)
+
+- **Durum**: ✅ Review edildi (2027-01-01). İskelet Claude tarafından
+  kuruldu (yeni konsol projesi, paket referansları, `.slnx` girişi —
+  Madde 0 + proje iskeleti istisnası); TODO 0-3 ve LLM çağrısı kullanıcı
+  tarafından yazıldı, ayrıştırma/kalıcılaştırma adımındaki savunmacı
+  düzeltmelerin çoğu uzun bir debug döngüsünde kullanıcı tarafından,
+  bazıları (yorgunluk sonrası açık istekle) Claude tarafından yapıldı.
+
+**Yapılanlar — tasarım kararları**:
+- `ExtractionEvidence` — **dar/narrow tasarım** (`ReconciliationResult`
+  ile aynı desen): `EvidenceId`, `DocumentID`, `FieldName`, `SourceQuote`
+  — her alan için bir satır, `ExtractedReservationData`'ya doğrudan
+  grounding-alıntı property'leri eklemek yerine.
+- Ayrı bir `ReservationReconciliationGate.ExtractionAgent` konsol projesi
+  (Proje 3/4'teki "bir agent = bir konsol projesi" deseni; üretim
+  (`DocumentGenerator`) ile yorumlama (`ExtractionAgent`) sorumlulukları
+  ayrı tutuldu).
+- LLM altyapısı: Ollama (`reconciliationgate-ollama` container'ı, port
+  11438), `llama3.2:3b` (Proje 3/4 ile aynı model) — `OllamaSharp` +
+  `Microsoft.Agents.AI`'nin `ChatClientAgent`'ı üzerinden.
+- JSON ayrıştırma için `ExtractionResponse` — düz/flat bir DTO, domain
+  entity'lerini doğrudan referans almıyor (model çıktısının JSON şekline
+  bire bir karşılık gelen, tek-kullanımlık bir ayrıştırma detayı olduğu
+  için Domain projesine değil `Program.cs`'e konuldu).
+
+**Yapılanlar — LLM çıktısının savunmacı şekilde ayrıştırılması (bu fazın
+asıl öğrenme/mühendislik içeriği)**:
+- **Markdown kod bloğu sızıntısı**: model, talimata rağmen JSON'u
+  ` ```json ... ``` ` içine sarmayı sürdürdü; önce basit "ilk/son fence'i
+  kes" mantığıyla, sonra (model bazen JSON'u birden fazla fence'e bölüp
+  aralarına serbest metin katınca) daha genel bir çözümle —
+  `ExtractFirstJsonObject`: metindeki ilk `{`'den başlayıp, string
+  literal içindekileri saymadan süslü parantez derinliğini takip ederek
+  JSON nesnesinin gerçek sınırını bulan bir fonksiyon — çözüldü.
+- **Tip kararsızlığı**: aynı model, aynı prompt, aynı girdiyle farklı
+  çalıştırmalarda `price`/`guestCount` alanlarını bazen JSON string
+  (`"2"`, `"₺1.500,00"`), bazen JSON sayı (`2`) olarak döndürdü — tek bir
+  sabit C# tipi güvenilir değildi. `FlexibleStringConverter` adlı özel
+  bir `JsonConverter<string>` (her iki JSON token tipini de okuyup
+  string'e çeviren) ile çözüldü.
+- **Türkçe sayı/tarih formatı**: model `"₺1.500,00"` (nokta=binlik,
+  virgül=ondalık) ve `"29.12.2026"` (dd.MM.yyyy, istenen ISO formatı
+  değil) döndürdü — para birimi sembolü/ayraçları temizlenip
+  `CultureInfo("tr-TR")` ile `DateTime.Parse` kullanıldı.
+- **`PropertyNameCaseInsensitive` eksikliği**: `System.Text.Json`,
+  varsayılan olarak büyük/küçük harfe duyarlı eşleşme yapıyor — modelin
+  camelCase JSON alanları (`roomType`) PascalCase C# property'leriyle
+  (`RoomType`) eşleşmeyince **hiçbir hata fırlatmadan** tüm alanlar
+  sessizce varsayılan değerde (`""`, `0`, `DateTime.MinValue`) kaldı; bu
+  oturumun en sinsi hatasıydı, Postgres'te boş bir satır görülerek fark
+  edildi. `JsonSerializerOptions { PropertyNameCaseInsensitive = true }`
+  ile düzeltildi.
+- **Npgsql `timestamp with time zone` + `DateTime.Kind`**: Npgsql, yazılan
+  her `DateTime`'ın `Kind = Utc` olmasını zorunlu kılıyor —
+  `DateTime.Parse` (`Kind = Unspecified`) ve `DateTime.Today`
+  (`Kind = Local`) ikisi de reddedildi; her iki dalda da (hem normal
+  ayrıştırma hem boş-alan fallback'i) `DateTime.SpecifyKind(...,
+  DateTimeKind.Utc)` ile sarmalandı — bir ternary'nin yalnızca bir dalının
+  sarmalanıp diğerinin unutulması, aynı hatanın iki kez art arda
+  görülmesine yol açtı.
+- **Boş alan koruması**: model bazı alanları (`reservationDate`,
+  `customerName` vb.) bulamadığında boş string döndürüyor —
+  `string.IsNullOrWhiteSpace` koruması + mantıklı bir varsayılan
+  (`DateTime.Today`, `0`) ile çökme engellendi.
+
+**Yapılanlar — tüm dokümanları işleyen döngü**:
+- İlk sürüm tek bir dokümanı (`db.ReservationDocuments.First()`) işliyordu;
+  sonradan tüm dokümanlar üzerinde döngüye çevrildi. `ExtractedReservationData`
+  birincil anahtarı `DocumentID` olduğu için (Faz 2'de kararlaştırılan 1
+  doküman = 1 çıkarım varsayımı), döngü zaten işlenmiş `DocumentID`'leri
+  atlayarak **idempotent** hale getirildi — script tekrar çalıştırılınca
+  `PK_ExtractedReservationData` çakışması almadan kaldığı yerden devam
+  ediyor.
+
+**Doğrulama sonucu**: `dotnet build` — 0 uyarı, 0 hata. `dotnet run` ile
+5 `ReservationDocument`'ın (Pdf, Html, Xml, Eml formatlarında) tamamı
+işlendi, hiçbir çalıştırmada exception yok; `docker exec
+reconciliationgate-postgres psql ...` ile `ExtractedReservationData`'da 5
+satır (gerçek, çıkarılmış değerlerle — ör. `RoomType = "Deluxe Oda"`,
+`Price = 1500.00`, `CheckInDate = 2026-12-29`) ve `ExtractionEvidence`'da
+10 satır (her dokümandan `roomType`/`price` için birer kaynak alıntısı)
+doğrulandı. XML dokümanında model `price` alanını bulamadığı için
+`Price = 0` kaydetti (XML'de bu alan `Total AmountAfterTax` adıyla
+geçiyor) — bu, kod hatası değil, gözlemlenen gerçek bir model
+sınırlaması/defensive-fallback davranışı olarak not edildi.
+
+**Review notları**:
+- Bu faz, Faz 3'teki "LLM tabanlı ve genelleyebilen extraction" mimari
+  kararının pratikte ne anlama geldiğinin somut bir kanıtı oldu — küçük/
+  yerel bir modelin (`llama3.2:3b`) çıktısı, format talimatına rağmen
+  güvenilmez (fence, tip, dil, format tutarsızlığı); bu yüzden kod
+  tarafında çok katmanlı "savunmacı ayrıştırma" gerekiyor. Bu, büyük/
+  ticari modellerle ya da Ollama'nın JSON-schema zorlama özelliğiyle
+  azaltılabilecek, ama küçük modellerle çalışırken kaçınılmaz bir
+  mühendislik maliyeti.
+- `db.SaveChanges()`'in iki kez "kaybolması" (bir kez eklenip sonra
+  tekrar sadece yorum satırı olarak bulunması) açıklanamadı — muhtemelen
+  yakın bir düzenleme sırasında kazara geri alındı; kesin kanıt olmadan
+  sebep uydurulmadı, sadece gözlem olarak not edildi.
+- Kullanıcı bu fazda belirgin bir debug yorgunluğu ifade etti ("artık
+  yoruldum bir şeyleri düzeltmekten") ve birkaç düzeltmeyi (DateTime.Kind
+  fallback'i, `FlexibleStringConverter`, tüm-doküman döngüsü, JSON sınırı
+  bulma) açıkça Claude'a bıraktı — her seferinde kök sebep önce açıklandı,
+  sonra kod yazıldı.
 
 ---
 

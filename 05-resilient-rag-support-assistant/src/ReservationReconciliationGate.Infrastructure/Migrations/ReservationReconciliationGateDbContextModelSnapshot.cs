@@ -72,6 +72,28 @@ namespace ReservationReconciliationGate.Infrastructure.Migrations
                     b.ToTable("ExtractedReservationData");
                 });
 
+            modelBuilder.Entity("ReservationReconciliationGate.Domain.ExtractionEvidence", b =>
+                {
+                    b.Property<Guid>("EvidenceId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DocumentID")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("FieldName")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("SourceQuote")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("EvidenceId");
+
+                    b.ToTable("ExtractionEvidence");
+                });
+
             modelBuilder.Entity("ReservationReconciliationGate.Domain.PmsReservationRecord", b =>
                 {
                     b.Property<Guid>("ReservationId")
